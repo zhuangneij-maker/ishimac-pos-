@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <title>石巻中央店 POS v7</title>
+    <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+    <style>
+        :root { --bg: #0f172a; --panel: #1e293b; --accent: #fbbf24; --text: #f8fafc; --ok: #10b981; --ng: #ef4444; }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Helvetica Neue', Arial, sans-serif; touch-action: manipulation; }
+        body { background: var(--bg); color: var(--text); height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+        
+        /* 初期設定画面 */
+        #setup { position: fixed; inset: 0; z-index: 9999; background: #1e3a8a; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 20px; }
+        .card { background: white; color: #333; padding: 25px; border-radius: 20px; width: 100%; max-width: 320px; text-align: center; margin-bottom: 20px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); cursor: pointer; }
+        
+        header { height: 60px; background: var(--panel); display: flex; justify-content: space-between; align-items: center; padding: 0 15px; border-bottom: 4px solid var(--accent); }
+        .receipt { flex: 1; background: white; color: #333; margin: 10px; border-radius: 15px; overflow-y: auto; padding: 15px; font-size: 22px; font-weight: bold; box-shadow: inset 0 2px 10px rgba(0,0,0,0.1); }
+        .total-box { background: var(--panel); color: var(--accent); padding: 15px; font-size: 48px; text-align: right; font-weight: 900; }
+        
+        /* 重要：下の余白を60px空けて、右下の邪魔なボタンを物理的に避ける */
+        .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; padding: 15px; background: #000; padding-bottom: 65px; }
+        .btn { border: none; border-radius: 12px; font-weight: 900; color: white; cursor: pointer; display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 0 rgba(0,0,0,0.3); }
+        .btn:active { transform: translateY(2px); box-shadow: none; }
+        .btn-item { height: 70px; background: #334155; font-size: 18px; }
+        
+        /* ありがとうございました画面 */
+        #thanks { position: fixed; inset: 0; z-index: 9000; background: white; color: #333; display: none; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+    </style>
+</head>
+<body>
+
+    <div id="setup">
+        <h1 style="color:white; margin-bottom:30px; font-size:28px;">石巻中央店 POS</h1>
+        <div class="card" onclick="init('staff')">
+            <h2 style="font-size:24px; color:var(--ok);">👨‍🍳 レジ打ち用</h2>
+            <p style="font-size:14px; color:#666; margin-top:5px;">商品をタップする画面です</p>
+        </div>
+        <div class="card" onclick="init('monitor')">
+            <h2 style="font-size:24px; color:var(--accent);">📺 客用モニター</h2>
+            <p style="font-size:14px; color:#666; margin-top:5px;">お客さんに見せる画面です</p>
+        </div>
+        <p style="color:#94a3b8; font-size:12px; margin-top:20px;">※ホーム画面に追加して使ってくれ！</p>
+    </div>
+
+    <header>
+        <div style="font-weight:900; font-size:20px;">石巻中央店 <span id="role-tag"></span></div>
+        <div id="my-id" style="font-size:10px; color:var(--accent); font-family:monospace;">ID: ----</div>
+        <button class="btn" style="background:var(--ng); width:60px; height:35px; font-size:10px;" onclick="location.reload()">Reset</button>
+    </header>
+
+    <main id="staff-ui" style="display:none;">
+        <div class="receipt" id="s-list"></div>
+        <div class="total-box">¥ <span id="s-total">0</span></div>
+        <div class="grid">
+            <button class="btn btn-item" onclick="add('サバB', 680)">サバB</button>
+            <button class="btn btn-item" onclick="add('唐揚げ', 450)">唐揚げ</button>
+            <button class="btn btn-item" onclick="add('ポテト', 350)">ポテト</button>
+            <button class="btn btn-item" onclick="add('大盛飯', 250)">大盛飯</button>
+            <button class="btn btn-item" onclick="add('お茶', 150)">お茶</button>
+            <button class="btn btn-item" style="background:#475569;" onclick="add('袋', 5)">袋</button>
+            <button class="btn" style="background:var(--ng); height:80px;" onclick="clearCart()">全消</button>
+            <button class="btn" style="background:#f59e0b; grid-column:span 2; font-size:30px;" onclick="checkout()">会計</button>
+        </div>
+    </main>
+
+    <main id="monitor-ui" style="display:none; background:white;">
+        <div style="padding:10px; text-align:center; color:#64748b; font-weight:bold;">いらっしゃいませ！</div>
+        <div class="receipt" id="m-list" style="font-size:32px; border:4px solid #f1f5f9;"></div>
+        <div class="total-box" style="background:#f1f5f9; color:var(--ng); border-top:5px solid #cbd5e1;">合計 ¥<span id="m-total">0</span></div>
+    </main>
+
+    <div id="thanks">
+        <div style="font-size:120px;">🍱</div>
+        <h1 style="color:var(--ok); font-size:48px; margin:20px 0;">ありがとうございました！</h1>
+        <p style="font-size:24px; color:#666;">またお越しください</p>
+    </div>
+
+    <script>
+        let peer, conn, mode, cart = [], total = 0;
+
+        function init(m) {
+            mode = m;
+            document.getElementById('setup').style.display = 'none';
+            document.getElementById('role-tag').innerText = m === 'staff' ? "レジ" : "モニター";
+            document.getElementById(m + '-ui').style.display = 'flex';
+
+            // 制限回避のためランダムID生成
+            const id = "ISHIMAC-" + Math.floor(1000 + Math.random() * 9000);
+            peer = new Peer(id);
+
+            peer.on('open', myId => {
+                document.getElementById('my-id').innerText = "ID: " + myId;
+                if(m === 'monitor') {
+                    const target = prompt("レジ端末に表示されているIDを入力してください");
+                    if(target) { conn = peer.connect(target); setupConn(); }
+                }
+            });
+
+            peer.on('connection', c => { conn = c; setupConn(); });
+        }
+
+        function setupConn() {
+            conn.on('open', () => {
+                document.getElementById('my-id').style.color = "var(--ok)";
+                sync();
+            });
+            conn.on('data', d => {
+                if(d.type === 'sync') {
+                    document.getElementById('m-list').innerHTML = d.html;
+                    document.getElementById('m-total').innerText = d.total.toLocaleString();
+                } else if(d.type === 'fin') {
+                    document.getElementById('thanks').style.display = 'flex';
+                    setTimeout(() => { document.getElementById('thanks').style.display = 'none'; }, 4000);
+                }
+            });
+        }
+
+        function add(n, p) { cart.push({n, p}); sync(); }
+        function clearCart() { cart = []; sync(); }
+
+        function sync() {
+            total = cart.reduce((s, i) => s + i.p, 0);
+            const html = cart.map(i => `<div style="display:flex; justify-content:space-between; margin-bottom:12px; border-bottom:1px solid #eee; padding-bottom:5px;"><span>${i.n}</span><span>¥${i.p}</span></div>`).join('');
+            
+            if(mode === 'staff') {
+                document.getElementById('s-list').innerHTML = html;
+                document.getElementById('s-total').innerText = total.toLocaleString();
+            }
+            if(conn && conn.open) {
+                conn.send({ type: 'sync', html, total });
+            }
+        }
+
+        function checkout() {
+            if(total === 0) return;
+            if(conn && conn.open) conn.send({ type: 'fin' });
+            clearCart();
+        }
+    </script>
+</body>
+</html>
